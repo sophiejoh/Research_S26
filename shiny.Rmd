@@ -1,0 +1,103 @@
+---
+output: html_document
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r}
+library(shiny)
+library(bslib)
+library(fields)
+library(tidyverse)
+
+source('~/Research S26/copyfracland.R')
+```
+
+
+```{r}
+
+intermed_vals <- function(A, m, w){
+      B <- matrix(nrow = nrow(A), ncol = ncol(A))
+      lo_bound <- quantile(c(A), m)
+      up_bound <- quantile(c(A), w)
+      for (i in 1:nrow(A)){
+        for (t in 1:ncol(A)) {
+          if (A[i,t] < lo_bound) {
+            B[i,t] <- 0} else if (A[i,t] > up_bound) {
+              B[i,t] <- 0} else {
+                B[i,t] <- 1}
+        }
+      }
+    return(B)
+}
+
+perimeter <- function(D){
+  E = matrix(0, nrow = nrow(D) + 2, ncol = nrow(D) + 2)
+  for (m in 1:nrow(D)){
+    for (n in 1:ncol(D)){
+      E[m + 1, n + 1] = D[m,n]
+    }
+  }
+  p <- 0
+  for(k in 2:(nrow(E) - 1)){
+    for(l in 2:(ncol(E) - 1)){
+       if(E[k, l] == 1){
+        if(E[k - 1, l] == 0){p = p + 1}
+        if(E[k + 1, l] == 0){p = p + 1}
+        if(E[k, l - 1] == 0){p = p + 1}
+        if(E[k, l + 1] == 0){p = p + 1}
+      }
+    }
+  }
+  return(p)
+}
+
+```
+
+```{r}
+
+ui <- fluidPage(
+  sidebarPanel(sliderInput(inputId = "k", "K - Map Size",
+                           min = 3,
+                           max = 8,
+                           value = 5),
+               sliderInput(inputId = "h", "H - Clumpiness",
+                           min = -2,
+                           max = 2,
+                           value = 0,
+                           step = 0.1),
+               sliderInput(inputId = "x", "Percentile Value Bounds",
+                           min = 0,
+                           max = 1,
+                           value = c(0.4, 0.6),
+                           step = 0.05)),
+  mainPanel(plotOutput("img"),
+  card(tableOutput("stats"))),
+  card(plotOutput("original"))
+)
+
+
+
+
+server <- function(input, output){
+  frac_map <- reactive(fracland(input$k, input$h, binary=TRUE, lobound = input$x[1], upbound = input$x[2]))
+  # map <- reactive(intermed_vals(frac_map(), input$x[1], input$x[2]))
+  output$img <- renderPlot(
+    filled.contour(frac_map(), nlevels = 2, col = c("white","black")))
+  
+  perim <- reactive(perimeter(frac_map()))
+  area <- reactive(sum(frac_map()))
+  compactness <- reactive(round((4 * pi * area()) / (perim() ^ 2), 3))
+  p <- reactive(area()/(2^input$k+1)^2)
+  #elongation is calculated by dividing the minimum shape diameter by the maximum shape diameter, not sure how to go about getting this...
+  #for each cell, find the cell that's farthest away, to generate a list of diameters
+  #do some research, maybe make an outline?
+  #fractal dimension? no idea where to start
+  #patch level metrics vs landscape level metrics
+  output$stats <- renderTable(tibble(Perimeter = perim(), Area = area(), Compactness = compactness(), `Proportion Habitat` = p()))
+  output$original <- renderPlot((frac_map()))
+}
+
+shinyApp(ui = ui, server = server)
+```
+

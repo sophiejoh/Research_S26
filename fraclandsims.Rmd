@@ -1,0 +1,306 @@
+---
+output: html_document
+editor_options: 
+  chunk_output_type: console
+---
+```{r}
+library(fields)
+library(tidyverse)
+library(mosaic)
+library(ggResidpanel)
+
+source('~/Research S26/copyfracland.R')
+```
+
+```{r}
+
+perimeter <- function(D){
+  E = matrix(0, nrow = nrow(D) + 2, ncol = nrow(D) + 2)
+  for (m in 1:nrow(D)){
+    for (n in 1:ncol(D)){
+      E[m + 1, n + 1] = D[m,n]
+    }
+  }
+  p <- 0
+  for(k in 2:(nrow(E) - 1)){
+    for(l in 2:(ncol(E) - 1)){
+       if(E[k, l] == 1){
+        if(E[k - 1, l] == 0){p = p + 1}
+        if(E[k + 1, l] == 0){p = p + 1}
+        if(E[k, l - 1] == 0){p = p + 1}
+        if(E[k, l + 1] == 0){p = p + 1}
+      }
+    }
+  }
+  return(p)
+}
+
+intermed_vals <- function(A, m, w){
+      B <- matrix(nrow = nrow(A), ncol = ncol(A))
+      lo_bound <- quantile(c(A), m)
+      up_bound <- quantile(c(A), w)
+      for (i in 1:nrow(A)){
+        for (t in 1:ncol(A)) {
+          if (A[i,t] < lo_bound) {
+            B[i,t] <- 0} else if (A[i,t] > up_bound) {
+              B[i,t] <- 0} else {
+                B[i,t] <- 1}
+        }
+      }
+    return(B)
+}
+
+```
+
+```{r}
+
+params <- crossing(
+  k = seq(3, 8),
+  h = seq(-1.9, 1.9, by = 0.25),
+  lobound = seq(0, 0.9, by = 0.2),
+  upbound = seq(0.1, 1, by = 0.2)
+)
+
+params <- params |>
+  mutate(bounds = ifelse(upbound > lobound, 1, 0)) |>
+  filter(bounds == 1) |>
+  select(`k`:`upbound`)
+  
+
+save <- pmap(params, fracland)
+perim <- map_int(save, perimeter)
+area <- map_int(save, sum)
+
+df <- data.frame(params, perim, area)
+
+df <- df |>
+  mutate(compac = (4 * pi * area) / (perim ^ 2),
+         compac = replace_na(compac, 0))
+
+```
+
+```{r}
+
+ggplot(df, aes(x = k, y = perim)) +
+  geom_point(alpha = 0.5, color = "turquoise4") +
+  theme_minimal() +
+  labs(y = "Perimeter",
+       x = "K (Map Size)")
+
+ggplot(df, aes(x = k, y = area)) +
+  geom_point(alpha = 0.5, color = "goldenrod1") +
+  theme_minimal() +
+  labs(y = "Area",
+       x = "K (Map Size)")
+
+ggplot(df, aes(x = k, y = compac)) +
+  geom_point(alpha = 0.5, color = "mediumorchid4") +
+  theme_minimal() +
+  labs(y = "Compactness",
+       x = "K (Map Size)")
+
+ggplot(df, aes(x = h, y = perim)) +
+  geom_point(alpha = 0.5, color = "turquoise4") +
+  theme_minimal() +
+  labs(y = "Perimeter",
+       x = "H (Spatial Auto-Correlation)")
+
+ggplot(df, aes(x = h, y = area)) +
+  geom_point(alpha = 0.5, color = "goldenrod1") +
+  theme_minimal() +
+  labs(y = "Area",
+       x = "H (Spatial Auto-Correlation)")
+
+ggplot(df, aes(x = h, y = compac)) +
+  geom_point(alpha = 0.5, color = "mediumorchid4") +
+  theme_minimal() +
+  labs(y = "Compactness",
+       x = "H (Spatial Auto-Correlation)")
+
+```
+
+```{r}
+
+dfmod <- df |>
+  mutate(bound_size = upbound - lobound,
+         bound_loc = ((upbound + lobound) / 2))
+
+df_long_stats <- dfmod |>
+  pivot_longer(perim:area, names_to = "stat")
+
+df_long_params <- dfmod |>
+  pivot_longer(c(k:upbound, bound_size, bound_loc), names_to = "param")
+
+```
+
+```{r}
+ggplot(dfmod, aes(x = bound_size, y = perim)) +
+  geom_point(alpha = 0.5, color = "turquoise4") +
+  theme_minimal() +
+  labs(y = "Perimeter",
+       x = "Bound Size")
+
+ggplot(dfmod, aes(x = bound_size, y = area)) +
+  geom_point(alpha = 0.5, color = "goldenrod1") +
+  theme_minimal() +
+  labs(y = "Area",
+       x = "Bound Size")
+# why isn't this highly correlated??
+
+ggplot(dfmod, aes(x = bound_size, y = compac)) +
+  geom_point(alpha = 0.5, color = "mediumorchid4") +
+  theme_minimal() +
+  labs(y = "Compactness",
+       x = "Bound Size")
+
+ggplot(dfmod, aes(x = bound_loc, y = perim)) +
+  geom_point(alpha = 0.5, color = "turquoise4") +
+  theme_minimal() +
+  labs(y = "Perimeter",
+       x = "Bound Midpoint")
+
+ggplot(dfmod, aes(x = bound_loc, y = area)) +
+  geom_point(alpha = 0.5, color = "goldenrod1") +
+  theme_minimal() +
+  labs(y = "Area",
+       x = "Bound Midpoint")
+
+ggplot(dfmod, aes(x = bound_size, y = compac)) +
+  geom_point(alpha = 0.5, color = "mediumorchid4") +
+  theme_minimal() +
+  labs(y = "Compactness",
+       x = "Bound Midpoint")
+```
+
+```{r}
+df_long_stats |>
+  ggplot(aes(x = `k`, y = value, col = stat)) +
+  geom_point(alpha = 0.5) +
+  theme_minimal() +
+  scale_color_manual(values = c("goldenrod1", "turquoise4"),
+                     labels = c("Area", "Perimeter")) +
+  labs(y = "Value",
+       x = "K (Map Size)") +
+  theme(legend.title = element_blank())
+
+df_long_stats |>
+  ggplot(aes(x = h, y = value, col = stat)) +
+  geom_point(alpha = 0.5)+
+  theme_minimal() +
+  scale_color_manual(values = c("goldenrod1", "turquoise4"),
+                     labels = c("Area", "Perimeter")) +
+  labs(y = "Value",
+       x = "H (Spatial Auto-Correlation)") +
+  theme(legend.title = element_blank())
+
+df_long_stats |>
+  ggplot(aes(x = bound_size, y = value, col = stat)) +
+  geom_point(alpha = 0.5)+
+  theme_minimal() +
+  scale_color_manual(values = c("goldenrod1", "turquoise4"),
+                     labels = c("Area", "Perimeter")) +
+  labs(y = "Value",
+       x = "Bound Width") +
+  theme(legend.title = element_blank())
+
+df_long_stats |>
+  ggplot(aes(x = bound_loc, y = value, col = stat)) +
+  geom_point(alpha = 0.5)+
+  theme_minimal() +
+  scale_color_manual(values = c("goldenrod1", "turquoise4"),
+                     labels = c("Area", "Perimeter")) +
+  labs(y = "Value",
+       x = "Bound Midpoint") +
+  theme(legend.title = element_blank())
+```
+
+```{r}
+dflog <- dfmod |>
+  mutate(`log_k` = log(`k`),
+         `log_perim` = log(`perim`),
+         `log_area` = log(`area`),
+         `log_h` = log(`h`),
+         `log_compac` = log(`compac`)) |>
+  drop_na(`log_k`:`log_compac`) |>
+  filter_all
+
+```
+
+```{r}
+
+lm_k_perim <- lm(log_perim ~ log_k, dflog)
+resid_panel(lm_k_perim)
+# looks better than linear but not happy with variance
+summary(lm_k_perim)
+# doubling k increases the median perimeter by a factor of 27.55
+
+lm_k_area <- lm(log_area ~ log_k, dflog)
+resid_panel(lm_k_area)
+# variance also an issue here
+summary(lm_k_area)
+
+lm_k_compac <- lm(log_compac ~ log_k, dflog)
+resid_panel(lm_k_compac)
+# variance really quite bad
+summary(lm_k_compac)
+# doubling k decreases the median compactness by a factor of 0.11
+
+lm_h_perim <- lm(log_perim ~ log_h, dflog)
+resid_panel(lm_h_perim)
+# bad variance
+summary(lm_h_perim)
+# doubling h decreases the median perimeter by a factor of 0.60
+
+lm_h_area <- lm(log_area ~ log_h, dflog)
+resid_panel(lm_h_area)
+# bad variance
+summary(lm_h_area)
+# doubling h increases the area by a factor of 1.05
+# non-significant
+
+lm_h_compac <- lm(log_compac ~ log_h, dflog)
+resid_panel(lm_h_compac)
+# bad variance, iffy normality
+summary(lm_h_compac)
+# doubling h increases the compactness by a factor of 2.89
+
+lm_bs_perim <- lm(log_perim ~ bound_size, dflog)
+resid_panel(lm_bs_perim)
+# variance
+summary(lm_bs_perim)
+# for every 1 unit increase in the distance between the bounds, the perimeter increases by a factor of 2.42
+
+lm_bs_area <- lm(log_area ~ bound_size, dflog)
+resid_panel(lm_bs_area)
+# variance
+summary(lm_bs_area)
+# for every 1 unit increase in the distance between the bounds,the area increases by a factor of 2.19
+
+lm_bs_compac <- lm(log_compac ~ bound_size, dflog)
+resid_panel(lm_bs_compac)
+# variance and normality
+summary(lm_bs_compac)
+# For every 1 unit increase in the distance between the bounds,the compactness increases by a factor of 2.19
+
+lm_bl_perim <- lm(log_perim ~ bound_loc, dflog)
+resid_panel(lm_bl_perim)
+# variance
+summary(lm_bl_perim)
+# For every 1 unit increase in midpoint of the bounds, the perimeter decreases by a factor of 0.50
+# non-significant
+
+lm_bl_area <- lm(log_area ~ bound_loc, dflog)
+resid_panel(lm_bl_area)
+# variance, normality
+summary(lm_bl_area)
+# For every 1 unit increase in midpoint of the bounds, the area decreases by a factor of 0.15
+
+lm_bl_compac <- lm(log_compac ~ bound_loc, dflog)
+resid_panel(lm_bl_compac)
+# variance, normality
+summary(lm_bl_compac)
+# For every 1 unit increase in midpoint of the bounds, the area decreases by a factor of 0.62
+# nonsignificant
+
+```
+
